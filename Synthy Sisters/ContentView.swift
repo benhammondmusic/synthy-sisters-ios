@@ -1,6 +1,6 @@
 //
 //  ContentView.swift
-//  helloworld
+//  synthySisters
 //
 //  Created by Hammond, Benjamin on 12/4/25.
 //
@@ -119,7 +119,7 @@ struct PianoKey: View {
             if !isBlack {
                 VStack {
                     Spacer()
-                    Text(note)
+                    Text(note.filter { !$0.isNumber })
                         .font(.caption2)
                         .foregroundColor(.gray)
                         .opacity(0.5)

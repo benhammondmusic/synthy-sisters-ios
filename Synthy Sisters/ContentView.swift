@@ -36,7 +36,7 @@ class AudioEngine {
         }
     }
     
-    func playNote(_ note: String) {
+    func playNote(_ note: String, waveType: ContentView.WaveType) {
         guard let player = availablePlayers.first else { return }
         
         let frequency = frequencyForNote(note)
@@ -50,19 +50,36 @@ class AudioEngine {
         buffer.frameLength = frameCount
         guard let channelData = buffer.floatChannelData?[0] else { return }
         
-        let attackTime = 0.02
-        let releaseTime = 0.2
+        let attackTime = waveType == .triangle ? 0.05 : 0.02
+        let releaseTime = waveType == .triangle ? 0.4 : 0.2
         let attackFrames = Int(sampleRate * attackTime)
         let releaseFrames = Int(sampleRate * releaseTime)
         
-        let tremoloRate = 5.0
-        let tremoloDepth = 0.15
-        
         for frame in 0..<Int(frameCount) {
             let time = Double(frame) / sampleRate
-            let sineWave = sin(2.0 * .pi * frequency * time)
             
-            let tremolo = 1.0 + tremoloDepth * sin(2.0 * .pi * tremoloRate * time)
+            let waveValue: Double
+            switch waveType {
+            case .sine:
+                waveValue = sin(2.0 * .pi * frequency * time)
+            case .triangle:
+                // Frequency modulation for vibrato
+                let vibratoRate = 3.0
+                let vibratoDepth = 1.5  // Hz
+                let modulation = vibratoDepth * sin(2.0 * .pi * vibratoRate * time)
+                let modulatedFreq = frequency + modulation
+                waveValue = sin(2.0 * .pi * modulatedFreq * time) > 0 ? 1.0 : -1.0
+            }
+            
+            // Tremolo only for sine wave (unicorn mode)
+            let tremolo: Double
+            if waveType == .sine {
+                let tremoloRate = 4.0
+                let tremoloDepth = 0.5
+                tremolo = 1.0 + tremoloDepth * sin(2.0 * .pi * tremoloRate * time)
+            } else {
+                tremolo = 1.0
+            }
             
             var envelope = 1.0
             if frame < attackFrames {
@@ -72,7 +89,8 @@ class AudioEngine {
                 envelope = releaseProgress
             }
             
-            channelData[frame] = Float(sineWave * envelope * tremolo * 0.3)
+            let volume = waveType == .triangle ? 0.15 : 0.3
+            channelData[frame] = Float(waveValue * envelope * tremolo * volume)
         }
         
         // Move this player to the back of the queue
@@ -146,43 +164,74 @@ struct ContentView: View {
     ]
     
     @State private var pressedKey: String? = nil
+    @State private var waveType: WaveType = .sine
+    
+    enum WaveType {
+        case sine, triangle
+    }
     
     var body: some View {
         VStack {
-            Text("SynthySisters 👯‍♂️")
-                .font(.title)
-                .padding()
+            // Wave type selector
+            HStack {
+                Spacer()
+                Button(action: { waveType = .sine }) {
+                    Text("🦄")
+                        .font(.title)
+                        .opacity(waveType == .sine ? 1.0 : 0.3)
+                }
+                .buttonStyle(.plain)
+                .background(waveType == .sine ? Color.blue.opacity(0.2) : Color.clear)
+                .cornerRadius(8)
+                .focusable(false)
+
+                Button(action: { waveType = .triangle }) {
+                    Text("🧙‍♀️")
+                        .font(.title)
+                        .opacity(waveType == .triangle ? 1.0 : 0.3)
+                }
+                .buttonStyle(.plain)
+                .background(waveType == .triangle ? Color.purple.opacity(0.2) : Color.clear)
+                .cornerRadius(8)
+                .focusable(false)
+            }
+            .padding(.horizontal)
             
-            ZStack(alignment: .topLeading) {
-                // White keys
-                HStack(spacing: 0) {
-                    ForEach(whiteKeys, id: \.self) { note in
-                        PianoKey(note: note, isPressed: pressedKey == note)
+            VStack {
+                Text("SynthySisters 👯‍♂️")
+                    .font(.title)
+                    .padding()
+                
+                ZStack(alignment: .topLeading) {
+                    // White keys
+                    HStack(spacing: 0) {
+                        ForEach(whiteKeys, id: \.self) { note in
+                            PianoKey(note: note, isPressed: pressedKey == note)
+                                .onTapGesture {
+                                    pressedKey = note
+                                    audioEngine.playNote(note, waveType: waveType)
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                        pressedKey = nil
+                                    }
+                                }
+                        }
+                    }
+                    
+                    // Black keys positioned between white keys
+                    ForEach(blackKeyPositions, id: \.note) { item in
+                        PianoKey(note: item.note, isPressed: pressedKey == item.note)
+                            .offset(x: CGFloat(item.afterWhiteKey * 50 + 35))
                             .onTapGesture {
-                                pressedKey = note
-                                audioEngine.playNote(note)
+                                pressedKey = item.note
+                                audioEngine.playNote(item.note, waveType: waveType)
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                                     pressedKey = nil
                                 }
                             }
                     }
                 }
-                
-                // Black keys positioned between white keys
-                ForEach(blackKeyPositions, id: \.note) { item in
-                    PianoKey(note: item.note, isPressed: pressedKey == item.note)
-                        .offset(x: CGFloat(item.afterWhiteKey * 50 + 35))
-                        .onTapGesture {
-                            pressedKey = item.note
-                            audioEngine.playNote(item.note)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                                pressedKey = nil
-                            }
-                        }
-                }
+                .padding()
             }
-            .padding()
         }
     }
 }
-
